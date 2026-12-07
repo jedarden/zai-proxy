@@ -535,28 +535,31 @@ repository:
 
 ## CI/CD
 
-Build templates live in `jedarden/declarative-config → k8s/iad-ci/argo-workflows/`:
+CI runs on **Argo Workflows on `ardenone-cluster`, namespace `ci`** (ported:
+move-list row 7, **MOVED**, `declarative-config/docs/spot-exit/ci-move-list.md`).
+iad-ci is retired (unschedulable since 2026-11-30, hard stop 2026-12-08); its old
+`zai-proxy-build` / `zai-proxy-dashboard-build` templates no longer run.
 
-| Template | Builds | Pushes to |
-|----------|--------|-----------|
-| `zai-proxy-build` | `proxy/` | `ronaldraygun/zai-proxy:{VERSION}` |
-| `zai-proxy-dashboard-build` | `dashboard/` | `ronaldraygun/zai-proxy-dashboard:{VERSION}` |
+There is no per-repo WorkflowTemplate. A Forgejo push webhook to
+`https://webhooks-ardenone-cluster.ardenone.com/ci-push` feeds the one Sensor,
+`declarative-config/k8s/ardenone-cluster/argo-events/ci-generic-sensor.yml`, which
+submits the shared `container-build` template (vendored from `argo-ci-templates`
+under `declarative-config/k8s/ardenone-cluster/ci/`) in directory mode:
 
-Both templates clone from `git.ardenone.com/jedarden/zai-proxy` (no auth required).
-Versions are read from `proxy/VERSION` and `dashboard/VERSION` respectively.
+| Trigger | Dockerfile / version file (context `.`) | Pushes to |
+|---------|------------------------------------------|-----------|
+| `image-zai-proxy` | `proxy/Dockerfile` / `proxy/VERSION` | `ronaldraygun/zai-proxy:{VERSION}` |
+| `image-zai-proxy-dashboard` | `dashboard/Dockerfile` / `dashboard/VERSION` | `ronaldraygun/zai-proxy-dashboard:{VERSION}` |
 
-Triggering a build:
+An image builds only when a push changes its VERSION; an existing tag is skipped.
+A code push also fires `bump-zai-proxy` / `bump-zai-proxy-dashboard` (`release-bump`),
+which commits `ci: auto-bump version to X` and pushes it, and that push builds the image.
+
+Watching a build (read-only; agents have no submit path on this cluster):
 ```bash
-kubectl --kubeconfig=/home/coding/.kube/iad-ci.kubeconfig create -f - <<EOF
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  generateName: zai-proxy-build-manual-
-  namespace: argo-workflows
-spec:
-  workflowTemplateRef:
-    name: zai-proxy-build
-EOF
+kubectl --server=http://traefik-ardenone-cluster:8001 -n ci get workflows \
+  --sort-by=.metadata.creationTimestamp | grep -E 'cb-zai-proxy|bump-zai-proxy'
+kubectl --server=http://traefik-ardenone-cluster:8001 -n ci logs <pod> -c main
 ```
 
 ## Deployment
